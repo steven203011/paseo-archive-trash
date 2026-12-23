@@ -1,0 +1,19 @@
+{
+  "id": "paseo-archive-trash",
+  "name": "Archive Trash",
+  "description": "Adds a one-click Empty Archive button to the Command Center's Archived tab to permanently remove archived agents and workspaces.",
+  "media": [
+    "assets/archived-tab.png",
+    "assets/inline-confirm.png",
+    "assets/emptied.png"
+  ],
+  "translations": {
+    "zh-CN": {
+      "name": "清空归档回收站",
+      "description": "在命令面板 Archived 标签页底部新增一键清空按钮，安全彻底删除已归档的会话和工作区。"
+    }
+  },
+  "requirements": {
+    "paseo": ">=0.22.3"
+  }
+}
