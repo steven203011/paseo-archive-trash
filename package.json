@@ -1,6 +1,6 @@
 {
   "name": "paseo-archive-trash",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Adds a one-click Empty Archive button to Paseo's Command Center Archived tab to permanently remove archived agents and workspaces.",
   "license": "MIT",
   "repository": {

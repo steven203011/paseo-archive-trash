@@ -1,7 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { ArchiveTrashScreen } from "./client/trash-screen";
 import { installArchivedTabTrash } from "./client/web";
-import { archiveSummaryRpc, emptyArchiveRpc } from "./shared/trash";
+import { archiveSummaryRpc, cancelScheduledEmptyRpc, emptyArchiveRpc } from "./shared/trash";
 
 export default function contribute(client: PluginClientContext) {
   const cleanups: Array<() => void> = [];
@@ -21,7 +21,19 @@ export default function contribute(client: PluginClientContext) {
         title: "Empty Archive Trash",
         icon: "Trash2",
         context: "global",
-        keywords: ["trash", "archive", "delete", "clean", "purge", "empty", "remove", "permanent"],
+        keywords: [
+          "trash",
+          "archive",
+          "delete",
+          "clean",
+          "purge",
+          "empty",
+          "remove",
+          "permanent",
+          "清空",
+          "回收站",
+          "归档",
+        ],
         onSelect({ openScreen }) {
           openScreen({ screenId: "trash" });
         },
@@ -32,7 +44,8 @@ export default function contribute(client: PluginClientContext) {
   cleanups.push(
     installArchivedTabTrash({
       fetchSummary: () => client.rpc(archiveSummaryRpc, {}),
-      emptyTrash: () => client.rpc(emptyArchiveRpc, {}),
+      emptyTrash: (mode) => client.rpc(emptyArchiveRpc, mode ? { mode } : {}),
+      cancelSchedule: () => client.rpc(cancelScheduledEmptyRpc, {}),
     }),
   );
 

@@ -18,9 +18,10 @@ Related Paseo workflow discussion: [getpaseo/paseo#14434](https://github.com/get
 ## Features
 
 - **Native-feeling footer bar** attached to the bottom of Command Center → **Archived** on desktop & web, plus a dedicated **Empty Archive Trash** screen for mobile.
+- **Paseo 0.23+ SQLite & legacy JSON support**: automatically detects and operates on `paseo.db` (using Node's built-in `node:sqlite`) as well as legacy `projects/workspaces.v*.json` registries.
 - **Inline two-step confirmation** (`Cancel` / `Confirm Empty`, supports `Esc`) to prevent accidental deletion.
-- **Active-agent guard**: refuses to empty archived workspaces (which requires a daemon worker reload) while any active agent is running.
-- **Atomic rewrite + rolling backup**: saves `<PASEO_HOME>-backups/archive-trash-latest`, rewrites the highest-versioned `workspaces.v*.json`, verifies active workspace invariants on read-back, and auto-restores on any failure.
+- **Active-agent guard with non-blocking options**: never interrupts running agents when workspace removal requires a worker reload; instead offers **Clear agents now** (no restart) or **Auto-empty when idle** (8s quiet grace period, snapshot protection, cancel control, 2-hour timeout, and notifications).
+- **Atomic update + rolling backup**: saves `<PASEO_HOME>-backups/archive-trash-latest`, verifies active workspace invariants on read-back, and auto-restores on any failure.
 - **Zero external dependencies**: uses only Paseo host libraries and Node.js built-ins.
 
 ## Install

@@ -214,6 +214,8 @@ test("waits for new serverBootId after workspace restart, then bounces Archived 
           workspacesFile: "workspaces.v2.json",
           runningActiveAgents: [],
           serverBootId: "boot-old",
+          scheduledEmpty: null,
+          lastScheduledEvent: null,
         };
       }
       // First post-restart poll still sees old boot ID (must NOT prematurely succeed)
@@ -225,6 +227,8 @@ test("waits for new serverBootId after workspace restart, then bounces Archived 
           workspacesFile: "workspaces.v2.json",
           runningActiveAgents: [],
           serverBootId: "boot-old",
+          scheduledEmpty: null,
+          lastScheduledEvent: null,
         };
       }
       // Second post-restart poll fails while daemon is down
@@ -239,6 +243,8 @@ test("waits for new serverBootId after workspace restart, then bounces Archived 
         workspacesFile: "workspaces.v2.json",
         runningActiveAgents: [],
         serverBootId: "boot-new",
+        scheduledEmpty: null,
+        lastScheduledEvent: null,
       };
     },
     async emptyTrash() {
@@ -246,11 +252,13 @@ test("waits for new serverBootId after workspace restart, then bounces Archived 
         status: "ok",
         deletedWorkspaces: 2,
         deletedAgents: 1,
+        remainingWorkspaces: 0,
         restarting: true,
         runningAgents: [],
         backupDir: "/tmp/bk",
-        message: "Permanently deleted 2 workspaces and 1 agent. Reconnecting to refresh...",
+        message: "已永久清空 2 个已归档工作区和 1 个已归档对话，正在重连刷新后台...",
         serverBootId: "boot-old",
+        scheduledEmpty: null,
       };
     },
   });
@@ -269,7 +277,7 @@ test("waits for new serverBootId after workspace restart, then bounces Archived 
     assert.ok(summaryCalls >= 4, `expected polling until boot-new, got ${summaryCalls} calls`);
     assert.deepEqual(dom.tabSwitches, ["all", "archived"]);
     assert.equal(dom.rowBtn.isConnected, false, "archived row should be cleared after tab bounce");
-    assert.ok(findBarButton(dom.panel, "Emptied"), "bar should transition cleanly to Emptied");
+    assert.ok(findBarButton(dom.panel, "Archive Empty"), "bar should transition cleanly to Archive Empty");
     assert.ok(dom.getVisibilityEvents() >= 1, "should nudge host reconnect via visibilitychange");
   } finally {
     cleanup();
@@ -299,6 +307,8 @@ test("reconnect timeout transitions cleanly out of busy state to retry button in
           workspacesFile: "workspaces.v2.json",
           runningActiveAgents: [],
           serverBootId: "boot-old",
+          scheduledEmpty: null,
+          lastScheduledEvent: null,
         };
       }
       throw new Error("still offline");
@@ -308,11 +318,13 @@ test("reconnect timeout transitions cleanly out of busy state to retry button in
         status: "ok",
         deletedWorkspaces: 1,
         deletedAgents: 0,
+        remainingWorkspaces: 0,
         restarting: true,
         runningAgents: [],
         backupDir: "/tmp/bk",
-        message: "restarting",
+        message: "正在重连刷新...",
         serverBootId: "boot-old",
+        scheduledEmpty: null,
       };
     },
   });
@@ -323,8 +335,192 @@ test("reconnect timeout transitions cleanly out of busy state to retry button in
     findBarButton(dom.panel, "Confirm Empty").click();
     await wait(260);
 
-    assert.equal(findBarButton(dom.panel, "Emptying..."), null, "must never remain stuck at Emptying...");
+    assert.equal(findBarButton(dom.panel, "Working..."), null, "must never remain stuck at Working...");
     assert.ok(findBarButton(dom.panel, "Refresh"), "should expose Refresh recovery button on timeout");
+  } finally {
+    cleanup();
+    delete globalThis.document;
+    delete globalThis.window;
+    delete globalThis.MutationObserver;
+    delete globalThis.Event;
+  }
+});
+
+test("when active agent is running, clicking Empty Archive offers non-blocking agents-only and auto-empty-on-idle choices", async () => {
+  const dom = setupFakeDom();
+  const { installArchivedTabTrash } = loadWebModule();
+
+  const receivedModes = [];
+  let archivedAgents = 3;
+  let scheduled = null;
+  let cancelCalls = 0;
+
+  const cleanup = installArchivedTabTrash({
+    schedulePollIntervalMs: 40,
+    async fetchSummary() {
+      return {
+        archivedWorkspaces: 2,
+        archivedAgents,
+        activeWorkspaces: 4,
+        workspacesFile: "paseo.db",
+        runningActiveAgents: ["Build Pipeline"],
+        serverBootId: "boot-1",
+        scheduledEmpty: scheduled,
+        lastScheduledEvent: null,
+      };
+    },
+    async emptyTrash(mode) {
+      receivedModes.push(mode);
+      if (mode === "agents_only") {
+        archivedAgents = 0;
+        return {
+          status: "ok",
+          deletedWorkspaces: 0,
+          deletedAgents: 3,
+          remainingWorkspaces: 2,
+          restarting: false,
+          runningAgents: ["Build Pipeline"],
+          backupDir: null,
+          message: "Permanently removed 3 archived agents without restarting the daemon; 2 archived workspaces remaining.",
+          serverBootId: "boot-1",
+          scheduledEmpty: null,
+        };
+      }
+      if (mode === "schedule_on_idle") {
+        scheduled = {
+          queuedAt: "2026-12-29T07:00:00.000Z",
+          expiresAt: "2026-12-29T09:00:00.000Z",
+          targetWorkspaceCount: 2,
+          targetAgentCount: 0,
+          gracePending: false,
+          runningAgents: ["Build Pipeline"],
+        };
+        return {
+          status: "scheduled",
+          deletedWorkspaces: 0,
+          deletedAgents: 0,
+          remainingWorkspaces: 2,
+          restarting: false,
+          runningAgents: ["Build Pipeline"],
+          backupDir: null,
+          message: "Scheduled auto-empty for 2 archived workspaces.",
+          serverBootId: "boot-1",
+          scheduledEmpty: scheduled,
+        };
+      }
+      throw new Error(`unexpected mode: ${mode}`);
+    },
+    async cancelSchedule() {
+      cancelCalls++;
+      scheduled = null;
+      return {
+        cancelled: true,
+        message: "Cancelled scheduled auto-empty.",
+        serverBootId: "boot-1",
+      };
+    },
+  });
+
+  try {
+    await wait(25);
+    findBarButton(dom.panel, "Empty Archive").click();
+
+    // Immediately shows non-blocking choices with clear explanation
+    const bar = dom.panel.querySelector('[data-testid="paseo-archive-trash-bar"]');
+    assert.match(bar.textContent, /daemon reload/i);
+    assert.match(bar.textContent, /Build Pipeline/);
+
+    const agentsOnlyBtn = findBarButton(dom.panel, "Clear 3 Agents");
+    assert.ok(agentsOnlyBtn, "should offer Clear 3 Agents");
+    assert.ok(findBarButton(dom.panel, "Auto-Empty When Idle"), "should offer Auto-Empty When Idle");
+    assert.ok(findBarButton(dom.panel, "Not Now"), "should offer Not Now");
+
+    // Step 1: Clear agents only without restart
+    agentsOnlyBtn.click();
+    await wait(40);
+    assert.deepEqual(receivedModes, ["agents_only"]);
+
+    // Now archivedAgents is 0, so clicking Empty Archive again should hide the agents-only button
+    findBarButton(dom.panel, "Empty Archive").click();
+    assert.equal(findBarButton(dom.panel, "Clear 3 Agents"), null);
+    const scheduleBtn = findBarButton(dom.panel, "Auto-Empty When Idle");
+    assert.ok(scheduleBtn);
+
+    // Step 2: Schedule auto-empty on idle
+    scheduleBtn.click();
+    await wait(30);
+    assert.deepEqual(receivedModes, ["agents_only", "schedule_on_idle"]);
+    const cancelBtn = findBarButton(dom.panel, "Cancel Schedule");
+    assert.ok(cancelBtn, "should transition into scheduled waiting state with Cancel Schedule button");
+
+    // Step 3: Cancel reservation
+    cancelBtn.click();
+    await wait(30);
+    assert.equal(cancelCalls, 1);
+    assert.ok(findBarButton(dom.panel, "Empty Archive"), "should return to idle state after cancelling");
+  } finally {
+    cleanup();
+    delete globalThis.document;
+    delete globalThis.window;
+    delete globalThis.MutationObserver;
+    delete globalThis.Event;
+  }
+});
+
+test("while viewing Archived tab in scheduled mode, detects background auto-empty restart and refreshes list automatically", async () => {
+  const dom = setupFakeDom();
+  const { installArchivedTabTrash } = loadWebModule();
+
+  let pollCount = 0;
+  const cleanup = installArchivedTabTrash({
+    schedulePollIntervalMs: 30,
+    pollIntervalMs: 25,
+    reconnectTimeoutMs: 2000,
+    rpcAttemptTimeoutMs: 100,
+    async fetchSummary() {
+      pollCount++;
+      if (pollCount === 1) {
+        return {
+          archivedWorkspaces: 1,
+          archivedAgents: 0,
+          activeWorkspaces: 2,
+          workspacesFile: "workspaces.v2.json",
+          runningActiveAgents: [],
+          serverBootId: "boot-old",
+          scheduledEmpty: {
+            queuedAt: "2026-12-29T07:00:00.000Z",
+            expiresAt: "2026-12-29T09:00:00.000Z",
+            targetWorkspaceCount: 1,
+            targetAgentCount: 0,
+            gracePending: true,
+            runningAgents: [],
+          },
+          lastScheduledEvent: null,
+        };
+      }
+      // Daemon restarted in background and came back with new boot ID + empty archive
+      return {
+        archivedWorkspaces: 0,
+        archivedAgents: 0,
+        activeWorkspaces: 2,
+        workspacesFile: "workspaces.v2.json",
+        runningActiveAgents: [],
+        serverBootId: "boot-new",
+        scheduledEmpty: null,
+        lastScheduledEvent: null,
+      };
+    },
+    async emptyTrash() {
+      throw new Error("should not call emptyTrash");
+    },
+  });
+
+  try {
+    await wait(500);
+    assert.ok(pollCount >= 2);
+    assert.deepEqual(dom.tabSwitches, ["all", "archived"]);
+    assert.equal(dom.rowBtn.isConnected, false, "archived rows should refresh after background auto-empty");
+    assert.ok(findBarButton(dom.panel, "Archive Empty"));
   } finally {
     cleanup();
     delete globalThis.document;
